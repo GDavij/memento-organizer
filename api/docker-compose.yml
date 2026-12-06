@@ -1,8 +1,7 @@
-version: '1'
 name: memento-organizer-development-services
 services:
   database:
-    image: mongo:latest
+    image: mongo:8.0@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
     container_name: 'memento-organizer-mongo-database'
     ports:
       - 27017:27017

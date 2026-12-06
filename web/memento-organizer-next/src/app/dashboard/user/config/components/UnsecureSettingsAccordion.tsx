@@ -2,9 +2,8 @@ import { Accordion } from '@/components/Acordion';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { useEffect, useState } from 'react';
 import userService from '@/services/user.service';
-import { redirect, useRouter } from 'next/navigation';
+import { redirect, RedirectType, useRouter } from 'next/navigation';
 import { toast } from 'react-toastify';
-import { RedirectType } from 'next/dist/client/components/redirect';
 export default function UnsecureSettingsAccordion() {
 	const router = useRouter();
 	const [open, setOpen] = useState(false);

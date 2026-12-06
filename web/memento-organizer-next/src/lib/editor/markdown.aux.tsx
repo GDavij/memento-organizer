@@ -1,4 +1,5 @@
 'use client';
+import type { ReactElement } from 'react';
 import Loader from '@/components/Loader';
 import { useEditor } from '@/app/dashboard/contexts/editor/useEditor';
 import { useImageStorageCacheContext } from '@/app/dashboard/contexts/useImageStorageCacheContext';
@@ -217,7 +218,7 @@ export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
 	return <span {...attributes}>{children}</span>;
 }
 
-export function leafDisabled(leaf: TBaseText): JSX.Element {
+export function leafDisabled(leaf: TBaseText): ReactElement {
 	if (leaf.bold) {
 		return <strong>{leaf.text}</strong>;
 	}
