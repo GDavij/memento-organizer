@@ -11,7 +11,7 @@ Globals:
     Cors:
       AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
       AllowHeaders: "'content-type,authorization'"
-      AllowOrigin: "'*'"
+      AllowOrigin: !Sub "'${mementoOrganizerWebProductionURL}'"
 
 Parameters:
     MementoOrganizerMongoConnectionStr: 
@@ -40,7 +40,7 @@ Resources:
   NetCodeWebAPIServerless:
     Type: AWS::Serverless::Function # More info about Function Resource: https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#awsserverlessfunction
     Properties:
-      Description: A simple example includes a .NET Core WebAPI App with DynamoDB table.
+      Description: Memento Organizer ASP.NET Core 10 WebAPI serverless function.
       CodeUri: ./src/MementoOrganizer/
       Handler: MementoOrganizer
       Runtime: dotnet6
@@ -48,7 +48,7 @@ Resources:
       Environment: # More info about Env Vars: https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#environment-object
         Variables:
           MementoOrganizerMongoConnectionStr: !Ref MementoOrganizerMongoConnectionStr
-          mementoOrganizerWebProductionURL: http://localhost:3000
+          mementoOrganizerWebProductionURL: !Ref mementoOrganizerWebProductionURL
           MementoAwsAccessKeyId: !Ref MementoAwsAccessKeyId
           MementoAwsSecretAccessKey: !Ref MementoAwsSecretAccessKey
           MementoOrganizerS3BucketName: !Ref MementoOrganizerS3BucketName

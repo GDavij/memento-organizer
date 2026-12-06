@@ -1,0 +1,231 @@
+name: CI & Security
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'chore/**', 'feat/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  api:
+    name: API Build, Vuln Audit & Unit Tests (.NET 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - run: dotnet restore MementoOrganizer.sln
+
+      - name: Build (warnings as errors)
+        run: dotnet build MementoOrganizer.sln --no-restore -c Release -warnaserror
+
+      - name: Unit tests with coverage
+        run: >
+          dotnet test tests/MementoOrganizer.Tests/MementoOrganizer.Tests.csproj
+          --no-build -c Release
+          --filter "Category!=Integration"
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults/unit
+          --logger "trx;LogFileName=unit-tests.trx"
+
+      - name: Vulnerability audit (direct and transitive)
+        shell: bash
+        run: |
+          dotnet list MementoOrganizer.sln package --vulnerable --include-transitive 2>&1 | tee vulnerabilities.txt
+          if grep -q "has the following vulnerable packages" vulnerabilities.txt; then
+            echo "::error::Vulnerable NuGet packages found"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: api-unit-tests-and-coverage
+          path: |
+            api/TestResults/unit/**
+            api/vulnerabilities.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  integration:
+    name: API Integration Tests (Testcontainers MongoDB)
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - run: dotnet restore MementoOrganizer.sln
+
+      - name: MongoDB integration tests
+        run: >
+          dotnet test tests/MementoOrganizer.Tests/MementoOrganizer.Tests.csproj
+          -c Release
+          --filter "Category=Integration"
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults/integration
+          --logger "trx;LogFileName=integration-tests.trx"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: api-integration-tests-and-coverage
+          path: api/TestResults/integration/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  web:
+    name: Web Build & npm Audit (Next.js 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/memento-organizer-next
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/memento-organizer-next/package-lock.json
+
+      - name: Install dependencies (enforced lockfile)
+        run: npm ci
+
+      - name: Security audit (zero CVEs)
+        run: npm audit --audit-level=low
+
+      - name: Production build
+        run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: web-build
+          path: web/memento-organizer-next/.next/
+          if-no-files-found: warn
+          retention-days: 14
+
+  iac-trivy:
+    name: IaC & Config Scan (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan Compose and SAM templates with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: api
+          format: table
+          output: trivy-iac-report.txt
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iac-trivy-scan
+          path: trivy-iac-report.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan repository for secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [csharp, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Build C# solution for CodeQL
+        if: matrix.language == 'csharp'
+        working-directory: api
+        run: dotnet build MementoOrganizer.sln -c Release
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

@@ -90,8 +90,8 @@ public class SecurityService : ISecurityService
         byte[] passphraseBytes = utf8Encoder.GetBytes(passphrase);
         byte[] hashSaltBytes = SHA256.Create().ComputeHash(utf8Encoder.GetBytes(salt));
 
-        byte[] bytesDerivation = new Rfc2898DeriveBytes(passphraseBytes, hashSaltBytes, 210_000, HashAlgorithmName.SHA512)
-                                    .GetBytes(512);//? Maybe get 256 Bytes for Use Less Database Storage;
+        // Same output as the former Rfc2898DeriveBytes(...).GetBytes(512): existing stored passphrases keep working.
+        byte[] bytesDerivation = Rfc2898DeriveBytes.Pbkdf2(passphraseBytes, hashSaltBytes, 210_000, HashAlgorithmName.SHA512, 512);
 
         return Convert.ToBase64String(bytesDerivation);
     }
@@ -101,8 +101,7 @@ public class SecurityService : ISecurityService
         UTF8Encoding utf8Encoder = new UTF8Encoding();
         byte[] hashSaltBytes = SHA256.Create().ComputeHash(utf8Encoder.GetBytes(salt));
 
-        byte[] bytesDerivation = new Rfc2898DeriveBytes(passphrase, hashSaltBytes, 210_000, HashAlgorithmName.SHA512)
-                                    .GetBytes(512);//? Maybe get 256 Bytes for Use Less Database Storage;
+        byte[] bytesDerivation = Rfc2898DeriveBytes.Pbkdf2(passphrase, hashSaltBytes, 210_000, HashAlgorithmName.SHA512, 512);
 
         return Convert.ToBase64String(bytesDerivation);
     }
